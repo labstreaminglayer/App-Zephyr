@@ -388,24 +388,31 @@ class GeneralDataMessage(StreamingMessage):
         self.battery_percent = status & 127
 
 
+def _status_flag(word, bit):
+    """Keep missing status flags distinct from valid, unset flags."""
+    if math.isnan(word):
+        return math.nan
+    return bool(word & (1 << bit))
+
+
 class SummaryDataMessage(StreamingMessage):
     """Common base class for the two versions of the summary data packet."""
 
     def _decode_status_info(self, status_info):
         """Parse status info word and write into state."""
-        self.device_worn_confidence = 1 - (status_info & 3)/3
-        self.button_pressed = (status_info & 2**2) > 0
-        self.not_fitted_to_garment = (status_info & 2**3) > 0
-        self.heart_rate_unreliable = (status_info & 2**4) > 0
-        self.respiration_rate_unreliable = (status_info & 2**5) > 0
-        self.skin_temperature_unreliable = (status_info & 2**6) > 0
-        self.posture_unreliable = (status_info & 2**7) > 0
-        self.activity_unreliable = (status_info & 2**8) > 0
-        self.hrv_unreliable = (status_info & 2**9) > 0
-        self.estimated_core_temp_unreliable = (status_info & 2**10) > 0
-        self.usb_power_connected = (status_info & 2**11) > 0
-        self.resting_state_detected = (status_info & 2**14) > 0
-        self.external_sensors_connected = (status_info & 2**15) > 0
+        self.device_worn_confidence = math.nan if math.isnan(status_info) else 1 - (status_info & 3)/3
+        self.button_pressed = _status_flag(status_info, 2)
+        self.not_fitted_to_garment = _status_flag(status_info, 3)
+        self.heart_rate_unreliable = _status_flag(status_info, 4)
+        self.respiration_rate_unreliable = _status_flag(status_info, 5)
+        self.skin_temperature_unreliable = _status_flag(status_info, 6)
+        self.posture_unreliable = _status_flag(status_info, 7)
+        self.activity_unreliable = _status_flag(status_info, 8)
+        self.hrv_unreliable = _status_flag(status_info, 9)
+        self.estimated_core_temp_unreliable = _status_flag(status_info, 10)
+        self.usb_power_connected = _status_flag(status_info, 11)
+        self.resting_state_detected = _status_flag(status_info, 14)
+        self.external_sensors_connected = _status_flag(status_info, 15)
 
 
 class SummaryDataMessageV2(SummaryDataMessage):
@@ -453,13 +460,15 @@ class SummaryDataMessageV2(SummaryDataMessage):
         self.aux_adc_chan2 = parse_num(payload[65:67], False, inval=0xFFFF)
         self.aux_adc_chan3 = parse_num(payload[67:69], False, inval=0xFFFF)
         ext_status_info = parse_num(payload[69:71], False, inval=0xFFFF)
-        flags_valid = 0 if (ext_status_info & 2**15) > 0 else math.nan
-        self.resp_rate_low = (ext_status_info & 2 ** 0) > 0 + flags_valid
-        self.resp_rate_high = (ext_status_info & 2 ** 1) > 0 + flags_valid
-        self.br_amplitude_low = (ext_status_info & 2 ** 2) > 0 + flags_valid
-        self.br_amplitude_high = (ext_status_info & 2 ** 3) > 0 + flags_valid
-        self.br_amplitude_variance_high = (ext_status_info & 2 ** 4) > 0 + flags_valid
-        self.br_signal_eval_state = (ext_status_info >> 5) & 3 + flags_valid
+        # Bit 15 indicates validity. parse_num also maps the 0xFFFF sentinel to NaN.
+        if not math.isnan(ext_status_info) and not (ext_status_info & 2**15):
+            ext_status_info = math.nan
+        self.resp_rate_low = _status_flag(ext_status_info, 0)
+        self.resp_rate_high = _status_flag(ext_status_info, 1)
+        self.br_amplitude_low = _status_flag(ext_status_info, 2)
+        self.br_amplitude_high = _status_flag(ext_status_info, 3)
+        self.br_amplitude_variance_high = _status_flag(ext_status_info, 4)
+        self.br_signal_eval_state = math.nan if math.isnan(ext_status_info) else (ext_status_info >> 5) & 3
 
 
 class SummaryDataMessageV3(SummaryDataMessage):
